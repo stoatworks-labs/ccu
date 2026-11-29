@@ -21,9 +21,11 @@ edge. The top of the ramp has gone through the knee, the hair on the skin disc i
 weave on the jacket because of the skin window, and the coring has left the floor's fine texture
 alone.*
 
-> **Before you rely on this:** it's released at **v0.2.0**, which adds the OpenFX build, and it's
-> still early days. The chain is measured rather than taken on trust, by a harness that drives the
-> real plugin class and reads each claim back out of the picture it made, at two rasters:
+> **Before you rely on this:** this is **v0.2.1**, which adds six presets to Resolume's own preset
+> menu and fixes keyed clips, the drift and the drawing state in Resolume (v0.2.0 added the OpenFX
+> build), and it's still early days. The chain is measured rather than taken on trust, by a
+> harness that drives the real plugin class and reads each claim back out of the picture it made,
+> at two rasters:
 >
 > - every stage at its null returns the input within a bound derived from the OETF round trip in
 >   float, alpha bitwise, and again after a resize
@@ -36,16 +38,22 @@ alone.*
 > - red at +6 dB through white balance and then the knee lands where that order predicts, and
 >   34,605 tolerances from the other order
 > - the detail gain inside the skin window is 1 − Skin Detail, and outside it's 1
+> - a keyed clip keeps its key: what's transparent stays exactly transparent black, and a soft
+>   edge renders as the OpenFX build renders it
+> - each moment drawn three times, as Resolume draws it, gives the picture drawn once, byte for
+>   byte, drift and all; and Resolume's drawing state comes back exactly as it was handed over
 >
-> Eight chains broken on purpose each fail their check, and one character changed in the shipped
+> Eleven faults put in on purpose each fail their check, and one character changed in the shipped
 > shader is caught. All 23 controls are shown to change the picture.
 >
-> It has **never been loaded into Resolume on macOS**. The one host it's run in there is the
-> fleet's own test host, `oxbow`, for 120 frames. On Windows, v0.1.0's build loads,
-> registers and renders in Resolume Arena 7.27.1 on software rendering (win-lab, Mesa llvmpipe, no
-> GPU): all 29 host controls match the declaration and all 24 that take a value move the picture,
-> which is 9 of the fleet gate's 9 checks. v0.2.0's build hasn't been through the gate. Software
-> rendering says nothing about a GPU or about speed.
+> On macOS, Resolume has only driven v0.2.1 through Arena's REST API: it loads in Arena 7.29, and
+> its six presets are listed, each recalls exactly, and each was drawn there as a still on a test
+> picture, never watched moving. The fleet's own test host, `oxbow`, has run it for 120 frames.
+> On Windows, v0.1.0's build loads, registers and renders in Resolume Arena 7.27.1 on software
+> rendering (win-lab, Mesa llvmpipe, no GPU): all 29 host controls match the declaration and all
+> 24 that take a value move the picture, which is 9 of the fleet gate's 9 checks. v0.2.0's build
+> hasn't been through the gate. Software rendering says nothing about a GPU or about speed.
+> v0.2.1 on Windows: WINDOWS_PENDING.
 >
 > The OpenFX build renders the same pictures as the Resolume build, byte for byte, in the fleet's
 > OFX test host, and in DaVinci Resolve Studio 21.1 on macOS it renders as a Fusion tool and
@@ -155,6 +163,10 @@ Then:
    level.
 7. **Matrix** through its four presets, and **Saturation** about the middle.
 
+For whole looks in one click, from a properly set-up studio camera to one gained up in the dark,
+use Resolume's preset menu at the top of the effect's panel (see
+[Presets in Resolume's preset menu](#presets-in-resolumes-preset-menu)).
+
 Every slider is declared to the host as 0 to 1. The value each position stands for is given with
 each control below, and every null (0 dB, a gain of 1, a saturation of 1) is exact.
 
@@ -200,6 +212,10 @@ a minute, never a jump. A mired moves the R and B gains in opposite directions b
 walk runs on the host's clock, so it drifts at the speed the show plays at, and it's seeded so a
 slider move never jumps the state. 0 is a camera that's warmed up. In the OpenFX build the walk
 is a function of the frame number instead; see [OpenFX](#openfx--resolve-vegas-nuke-natron).
+
+Resolume draws each moment more than once, for its preview, its output and its thumbnails. From
+v0.2.1 only a new moment moves the drift, so it wanders at the same speed however many places the
+clip is showing. Before, every extra draw moved it on, and it wandered faster with a preview open.
 
 ---
 
@@ -318,24 +334,75 @@ grey**: what the aperture corrector is adding, after coring, level dependence an
 before it's added. Flat areas are mid grey, edges are bright-and-dark pairs the width of the
 delay. Use it to set the delay and coring by eye, the way a camera engineer does on a monitor.
 
+**Keyed and transparent clips.** Resolume hands an effect premultiplied colour. From v0.2.1 CCU
+divides the alpha out before the chain and multiplies it back at the end, so the chain works on
+the clip's real colour: a transparent pixel stays transparent black whatever Master Black, Black
+Gamma, Detail Level or Show Detail are doing, and a soft key edge is the same colour as the clip
+inside it. Up to v0.2.0 the Resolume build ran the chain on the premultiplied colour as it came,
+so the pedestal, Black Gamma, the detail's halos and the Show Detail view put a grey veil or a halo
+over what a key had made transparent, and soft edges shifted colour. An opaque clip looks exactly
+as it did in v0.2.0.
+
+---
+
+## Presets in Resolume's preset menu
+
+From v0.2.1, Resolume's own preset menu, the dropdown at the top of the effect's panel, has six
+presets for SW CCU. CCU has no Preset control of its own (Matrix's four presets are matrices, not
+looks), so all six are Arena-only:
+
+- **Clean Studio**: a camera set up properly. Light detail (Detail Level 0.45 at a 1-pixel delay,
+  coring at an edge of 0.031), a gentle knee at 0.85 linear with a 0.43 slope, so white lands at
+  244 of 255 rather than the defaults' 226, and no drift.
+- **Over-Sharpened**: heavy detail (Detail Level 2.4) at a 4-pixel delay with almost no coring,
+  Skin Detail at 0 and little Level Dependence, through the High Saturation matrix. Wide hard halos
+  on every edge, faces included, and the grain sharpened with them.
+- **Blown Highlights**: Master Gain at +3.6 dB, the knee off and a warm bias (R Gain +1.2 dB, B Gain
+  −0.6 dB). The highlights clip hard, and skin and warm whites clip in red first.
+- **Film-like Soft**: the Film-like matrix at a saturation of 0.9, soft detail (Detail Level 0.3)
+  with heavy coring and Skin Detail at 0.8, a low knee (0.6 linear, slope 0.19), a flatter gamma
+  (0.43) and lifted blacks (pedestal +0.01, Black Gamma 0.5).
+- **Vintage Tube Cam**: horizontal detail at full and vertical at half (H/V Ratio 0.75) at a
+  3-pixel delay, a raised pedestal (+0.02), a strong drift (36 mireds RMS), the Identity matrix at a
+  saturation of 0.8, and a warm cast (R Gain +0.6 dB, B Gain −0.6 dB).
+- **Low-Light Gain Up**: Master Gain at +4.1 dB, no detail in the shadows (Level Dependence 1),
+  heavy coring (an edge of 0.0625), a low knee and Black Gamma at 0.7: a camera gained up in a dark
+  room.
+
+`presets/arena.json`, in the source, has the exact names and values; the group sections above say
+what each value does.
+
+There's nothing to install. The first time Arena or Avenue loads CCU, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW CCU/` (Avenue's own folders in Avenue) before
+Resolume reads that folder, so they're there on the first launch. Loaded anywhere but Resolume, it
+writes nothing. No preset touches **Skin Hue** or **Skin Width** (they aim the skin window at this
+clip's faces), **Show Detail**, **Mix** or Arena's own Opacity. **R Gain** and **B Gain** are this
+clip's white balance: only Blown Highlights and Vintage Tube Cam set them, and the other four leave
+them where you put them. CCU only replaces a preset it wrote and you haven't changed: edit one and
+yours stays, delete one and it stays gone. Delete the whole `SW CCU` folder to get them all back,
+or set the environment variable `STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
 ---
 
 ## How it works
 
 Once a frame, two passes on the GPU and a few constants in double on the CPU:
 
-1. **Linear.** The clip is linearised (the inverse BT.709 curve, as a family at exponent 0.45),
-   gained, white-balanced with the drift, and matrixed, into an RGBA32F buffer at picture size.
-   The luma of the result goes into the buffer's alpha, because detail and skin work on it.
+1. **Linear.** The clip's alpha is divided out (an effect is handed premultiplied colour), then the
+   clip is linearised (the inverse BT.709 curve, as a family at exponent 0.45), gained,
+   white-balanced with the drift, and matrixed, into an RGBA32F buffer at picture size. The luma of
+   the result goes into the buffer's alpha, because detail and skin work on it.
 2. **Process.** Each output pixel reads its own linear value and eight neighbours (two per far tap,
    lerped by hand for a fractional delay), builds the detail signal, cores it, scales it by level
    and skin, adds it to all three channels, applies the knee, the OETF, black gamma, the pedestal
-   and the white clip, and mixes with the source.
+   and the white clip, multiplies the alpha back, and mixes with the source.
 
 Every tap is a `texelFetch` at an integer coordinate, so nothing rests on the texture unit's
 filtering. The OETF's constants, the matrix and the drift's step are computed in double once a frame
 and handed over as floats. Nothing carries across frames except the drift, a double on the CPU
-stepped by the host's clock.
+stepped by the host's clock, once for each new moment however many times Resolume draws it. From
+v0.2.1 the plugin saves Resolume's drawing state before it draws, turns blending, depth, scissor
+and culling off for its own two passes, and puts Resolume's state back afterwards.
 
 ---
 
@@ -356,16 +423,19 @@ about 1/2,500 of an 8-bit step). What differs:
   looks back at most 800 seconds; what it leaves out weighs less than the rounding of the number.
   Resolve's Fusion page reports the frame rate on the effect but not on its clips; Drift reads the
   effect's, and assumes 24 fps only where a host reports none.
-- **Alpha.** The chain works on straight colour, as it does in Resolume. A premultiplied clip is
-  divided by its alpha on the way in and multiplied back on the way out, which changes nothing on an
-  opaque clip.
+- **Alpha is the same in both builds from v0.2.1.** The chain works on straight colour: a
+  premultiplied clip is divided by its alpha on the way in and multiplied back on the way out,
+  which changes nothing on an opaque clip. Up to v0.2.0 this line said "as it does in Resolume",
+  and that wasn't true: only the OpenFX build did it, and the Resolume build ran the chain on the
+  premultiplied colour (see Keyed and transparent clips, in the Output group).
 - **It runs on the CPU**: about 15 ms for a 1080p frame in a host lending it 8 threads of an Apple
   M4 Max (see Performance), against a fraction of a millisecond on the GPU in Resolume.
 - **The detail delay is in pixels of the image the host renders.** A host rendering a half-resolution
   proxy gets halos twice as wide relative to the frame, as a camera of half the resolution would.
 
-Nothing is left out: CCU has no audio input, no beat sync and no presets in either build, so every
-control carries over.
+Nothing is left out: CCU has no audio input and no beat sync, so every control carries over. The
+six presets in Resolume's own menu are Resolume's, not a control, so the OpenFX build doesn't have
+them, and it ships none of its own.
 
 ---
 
@@ -423,6 +493,15 @@ reaches the ceiling first and the core of every highlight loses its warmth. Turn
 **The colour slowly wanders.** Drift is above 0. That's what it's for; set it to 0 for a warmed-up
 camera.
 
+**The colour wanders faster while a preview or a thumbnail is showing.** From v0.2.1 it shouldn't.
+Resolume draws the same moment again for the preview, the output and a thumbnail, and up to v0.2.0
+each of those moved the drift on. If you still see it, it's a bug worth reporting, with the host
+and version.
+
+**A keyed clip has a grey veil, a halo or a coloured fringe over what should be transparent.**
+From v0.2.1 it shouldn't: see Keyed and transparent clips, in the Output group. Up to v0.2.0
+Master Black, Black Gamma, the detail and Show Detail all reached into what the key had removed.
+
 **The blacks are grey.** Master Black is above a quarter, or Black Gamma is high.
 
 **The picture is a grey field with bright-and-dark lines on it.** Show Detail is on.
@@ -439,14 +518,26 @@ Windows  %LOCALAPPDATA%\ccu\logs\ccu.YYYY-MM-DD.log
 ```
 
 It records the build that was loaded, the GL vendor, renderer and version at load, which pass
-failed to compile if one did, and a buffer that could not be allocated.
+failed to compile if one did, and a buffer that could not be allocated. From v0.2.1 the folder and
+the file are made with the first line logged, when the plugin first sets up its graphics (or, in
+Resolume, when it writes its presets), rather than when Resolume first creates the effect, which is
+also why adding the effect is quicker. On macOS an apostrophe in the folder's path (in your home
+folder's name, say) no longer stops the log being written.
+
+Before v0.2.1, a host that left a pixel-upload buffer bound stopped the plugin's working buffer
+being allocated at all, so it rendered nothing, and every frame left some of Resolume's drawing
+state changed. From v0.2.1 the plugin sets its own state for its passes and gives Resolume's back
+afterwards, so Resolume's blend, scissor and upload settings no longer reach the picture.
 
 ---
 
 ## Known limits
 
-- **Never loaded into Resolume on macOS**, and nothing has driven the controls in a host there.
-  I haven't tested how the twenty-three controls read in the inspector.
+- **In Resolume, only driven through Arena's REST API.** On macOS, v0.2.1 loads in Arena 7.29
+  and its six presets are listed, recalled exactly and drawn as stills on a test picture; nobody
+  has watched it moving in Arena's window or put a keyed clip through it there. I haven't tested
+  how the twenty-three controls read in the inspector. The v0.2.1 fixes are proven by the
+  harness, not in Resolume.
 - **The clip stands in for scene light.** An 8-bit clip's white is the top of what the chain sees;
   only Master Gain and the R and B gains push anything above it, and the knee's character on footage
   comes from them.
@@ -456,7 +547,8 @@ failed to compile if one did, and a buffer that could not be allocated.
   real camera's line delays are whole lines.
 - **The drift's mired-to-gain law is a judged constant** (0.4% per mired), not a Planckian locus,
   and the drift has never been watched over a minute in a host.
-- **No audio input and no presets**, in either build.
+- **No audio input, and no Preset control**, in either build: the six presets are only in
+  Resolume's own menu.
 - **The OpenFX build has rendered in one real host: DaVinci Resolve Studio 21.1 on macOS, as a
   Fusion tool**, where it matches the fleet's test host to within 1/255. Its first build failed
   every frame on Resolve's Fusion page, which reports no frame rate on its clips; the fixed build
@@ -469,7 +561,7 @@ failed to compile if one did, and a buffer that could not be allocated.
   Linux build has only been loaded, not rendered.
 - **Only ever run on Apple silicon (an M4 Max, and CI's macOS runner) and on win-lab's software
   renderer**, although the macOS build contains an Intel slice. On Windows, see the note at the
-  top of this guide.
+  top of this guide. v0.2.1 on Windows: WINDOWS_PENDING.
 - **There's a browser demo** at [ccu-demo.stoatworks-labs.com](https://ccu-demo.stoatworks-labs.com).
   It runs the plugin's own shaders in WebGL2 with the CPU half ported to JavaScript, and the page
   lists what it doesn't reproduce.
