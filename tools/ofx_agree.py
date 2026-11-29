@@ -90,8 +90,11 @@ def through_ffgl(cctest, width, height, rows, settings):
 
 
 def through_ofx(ofxprobe, build, width, height, settings, bmp):
-    args = [ofxprobe, "--dir", build, "--render", IDENTIFIER, "--size", f"{width}x{height}",
-            "--out", bmp]
+    # --no-system-dirs: only THIS build. Without it a Mac with a released CCU
+    # in /Library/OFX/Plugins has two bundles carrying the identifier, ofxprobe
+    # warns, and the refusal below fails every run there.
+    args = [ofxprobe, "--no-system-dirs", "--dir", build, "--render", IDENTIFIER,
+            "--size", f"{width}x{height}", "--out", bmp]
     for name, value in settings.items():
         args += ["--set", f"{NAMES[name]}={value}"]
     run = subprocess.run(args, capture_output=True, text=True)

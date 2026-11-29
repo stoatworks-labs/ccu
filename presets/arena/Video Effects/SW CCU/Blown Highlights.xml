@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Blown Highlights" uniqueId="CC01" className="SW CCU">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW CCU" type="DryWetEffect" uniqueTypeId="CC01" uniqueId="3183457576877" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW CCU" type="FFGLEffect" uniqueTypeId="CC01" uniqueId="3946503023952" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamRange name="Master Gain" T="DOUBLE" default="0.25" value="0.4">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Master Black" T="DOUBLE" default="0.25" value="0.25">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="White Clip" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="R Gain" T="DOUBLE" default="0.5" value="0.6">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="B Gain" T="DOUBLE" default="0.5" value="0.45">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Drift" T="DOUBLE" default="0.15000000596046448" value="0.15">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Matrix" T="FLOAT" default="1" value="1" storeChoices="0"/>
+        <ParamRange name="Saturation" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Detail Level" T="DOUBLE" default="0.30000001192092896" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Crispening Freq" T="DOUBLE" default="0.125" value="0.125">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="H/V Ratio" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Coring" T="DOUBLE" default="0.30000001192092896" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Level Dependence" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Skin Detail" T="DOUBLE" default="0.4000000059604645" value="0.4">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <Param name="Knee On" T="BOOL" default="1" value="0"/>
+        <ParamRange name="Knee Point" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Knee Slope" T="DOUBLE" default="0.25" value="0.25">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Gamma" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Black Gamma" T="DOUBLE" default="0.20000000298023224" value="0.2">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="CC01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

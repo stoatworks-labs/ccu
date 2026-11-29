@@ -56,8 +56,9 @@ namespace ccu::model
 {
 
 //---------------------------------------------------------------------------
-// Negative controls. Each perturbs the PLUGIN's shaders or its uniforms,
-// never the harness's expectation, so that `cctest --negative` proves each
+// Negative controls. Each perturbs the PLUGIN -- its shaders, its uniforms,
+// its clock or its GL-state guard -- never the harness's expectation, so
+// that `cctest --negative` proves each
 // check can fail. The shipped plugin carries this at zero and nothing in a
 // host can set it.
 //---------------------------------------------------------------------------
@@ -71,6 +72,9 @@ enum Perturb : int
 	kPerturbKneeSlope     = 1 << 4,///< the knee slope 10% steeper than the control says
 	kPerturbSkinIgnored   = 1 << 5,///< the skin window ignored: full detail everywhere
 	kPerturbGammaExponent = 1 << 6,///< the OETF exponent 0.05 above the control
+	kPerturbPremultiplied = 1 << 7,///< the chain run on the premultiplied colour, as it was: no divide by alpha, no multiply back
+	kPerturbClockPerDraw  = 1 << 8,///< the clock and the drift as they were: every draw counts, and the unit's switch is a jump
+	kPerturbLeaveGLState  = 1 << 9,///< the host's GL state left as the passes left it, not restored
 };
 
 //---------------------------------------------------------------------------
@@ -368,7 +372,10 @@ inline Mat3 PresetMatrix( int preset )
 //
 // A warming-up camera's colour temperature wanders. Modelled as an
 // Ornstein-Uhlenbeck walk with unit stationary variance and a time constant
-// kDriftTauSeconds, stepped once a frame in double from the frame's dt:
+// kDriftTauSeconds, stepped once a frame in double from the frame's dt --
+// once a frame the clock moved, never once a draw: Resolume draws each
+// instant two or more times, and a frame number counted per draw would key
+// the walk's normals to how many outputs and thumbnails are showing it:
 //
 //     u <- a u + sqrt( 1 - a^2 ) g,   a = exp( -dt / tau ),  g ~ N( 0, 1 )
 //

@@ -30,7 +30,10 @@ void main()
 //= mirrored on the CPU, statement for statement, by LinearRows in
 //= CpuChain.cpp for the OpenFX build. Edit both; `cctest --cpu` holds them
 //= together. (Not inside the string: demo/plugin.js carries a character-
-//= for-character copy of it that check_shaders.py compares.)
+//= for-character copy of it that check_shaders.py compares.) The one
+//= exception is the divide by alpha, which the OpenFX build does as it
+//= gathers the host's rows (gatherRow), so LinearRows is handed straight
+//= colour; `cctest --alpha` holds the two builds together on a keyed clip.
 //---------------------------------------------------------------------------
 const char* const kLinear = R"(#version 410 core
 
@@ -78,7 +81,17 @@ float knee( float c )
 void main()
 {
 	vec4 src = texture( InputTexture, uv * MaxUV );
-	vec3 v   = max( src.rgb, vec3( 0.0 ) );
+
+	//An effect's input is premultiplied, and nothing in this chain is linear
+	//in it: the OETF, the knee, the pedestal and the clip would all act on
+	//the alpha as well as the picture. So the chain runs on straight colour,
+	//divided out here and multiplied back at the end of the process pass. At
+	//alpha 1 the colour is taken as it is, so an opaque clip's arithmetic is
+	//untouched; a transparent pixel has no colour, and is black.
+	//Perturb 128: the premultiplied colour taken as it is, as it was (a
+	//negative control).
+	vec3 straight = src.a >= 1.0 || ( Perturb & 128 ) != 0 ? src.rgb : ( src.a > 0.0 ? src.rgb / src.a : vec3( 0.0 ) );
+	vec3 v        = max( straight, vec3( 0.0 ) );
 
 	//The clip stands in for scene light: linearise, then head-end gain.
 	vec3 lin = vec3( linearise( v.r ), linearise( v.g ), linearise( v.b ) ) * MasterGain;
@@ -104,7 +117,8 @@ void main()
 //
 //= mirrored on the CPU, statement for statement, by ProcessRow in
 //= CpuChain.cpp for the OpenFX build. Edit both; `cctest --cpu` holds them
-//= together.
+//= together. The exception is the multiply by alpha at the end, which the
+//= OpenFX build does as it scatters the result (scatterPixel).
 //---------------------------------------------------------------------------
 const char* const kProcess = R"(#version 410 core
 
@@ -257,10 +271,17 @@ void main()
 	if( ShowDetail != 0 )
 		v = vec3( 0.5 + D );
 
-	//The mix written out: at MixAmount = 1 this is v * 1 + src * 0, which
-	//is exactly v. mix() may be evaluated as src + ( v - src ) * a, which
-	//is not (GLSL 4.10 8.3 promises the form, not the rounding).
-	vec3 result = v * MixAmount + src.rgb * ( 1.0 - MixAmount );
+	//Premultiplied again: the linear pass divided the alpha out. v * a is v
+	//exactly at alpha 1 and nothing in a transparent pixel, so no pedestal,
+	//halo or detail view reaches what the clip keyed away; the source's side
+	//of the mix is the source as the host handed it.
+	//
+	//The mix written out: at MixAmount = 1 this is v a * 1 + src * 0, which
+	//is exactly v a. mix() may be evaluated as src + ( v - src ) * a, which
+	//is not (GLSL 4.10 8.3 promises the form, not the rounding). Perturb 128
+	//leaves v as it is (a negative control).
+	float alpha = ( Perturb & 128 ) != 0 ? 1.0 : src.a;
+	vec3 result = ( v * alpha ) * MixAmount + src.rgb * ( 1.0 - MixAmount );
 	fragColor   = vec4( result, src.a );
 }
 )";

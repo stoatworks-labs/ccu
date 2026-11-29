@@ -1,7 +1,10 @@
 #include "Ccu.h"
 
+#include "ArenaPresets.h"
+
 #include "Chain.h"
 #include "Diag.h"
+#include "GLState.h"
 #include "Model.h"
 #include "Shaders.h"
 
@@ -47,6 +50,18 @@ GLint loc( const FFGLShader& shader, const char* name )
 } // namespace
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	ccu::diag::init();
+	ccu::diag::info( message );
+}
+} // namespace
+
 Ccu::Ccu()
 {
 	SetMinInputs( 1 );
@@ -146,13 +161,24 @@ Ccu::Ccu()
 	for( FFUInt32 i = PT_ABOUT_FIRST; i < PT_COUNT; ++i )
 		SetParamGroup( i, "About" );
 
+	//Nothing here touches the disk: Arena 7.29 instantiates the next plugin
+	//while it deinitialises the last on another thread, and a slow
+	//constructor has the SDK's prototype deleted under it. The log is opened
+	//by InitGL (`cctest --construct`).
 	FFGLLog::LogToHost( "Created CCU effect" );
-	diag::init();
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult Ccu::InitGL( const FFGLViewportStruct* vp )
 {
+	//Compiling and the quad's buffers bind; the host gets its state back.
+	HostGLState host( !( perturb & model::kPerturbLeaveGLState ) );
+
+	diag::init();
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
 
@@ -204,10 +230,13 @@ FFResult Ccu::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	if( picture.Width == 0 || picture.Height == 0 )
 		return FF_FAIL;
 
-	//The host's viewport, before anything of ours changes it:
-	//ScopedFBOBinding restores the framebuffer binding and only that.
-	GLint hostViewport[ 4 ] = { 0, 0, 0, 0 };
-	glGetIntegerv( GL_VIEWPORT, hostViewport );
+	//Everything of the host's, saved before anything of ours changes it and
+	//put back on every return; the host's blend, scissor, depth, cull and
+	//pixel-store state kept out of the passes meanwhile. The host's viewport
+	//is the guard's: ScopedFBOBinding restores the framebuffer binding and
+	//only that.
+	HostGLState host( !( perturb & model::kPerturbLeaveGLState ) );
+	const GLint* hostViewport = host.Viewport();
 
 	const int W = static_cast< int >( picture.Width );
 	const int H = static_cast< int >( picture.Height );
@@ -215,12 +244,22 @@ FFResult Ccu::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	//---------------------------------------------------------------------
 	// The clock and the drift, in double.
 	//---------------------------------------------------------------------
+	const bool perDraw = ( perturb & model::kPerturbClockPerDraw ) != 0;
+	clock.SetPerDrawForTest( perDraw );
 	clock.Update( hostTime );
 	const double now = clock.Now();
 	const double dt  = std::max( 0.0, now - lastNow );
 	lastNow          = now;
-	driftWalk        = model::DriftStep( driftWalk, dt, frameIndex );
-	++frameIndex;
+	//Once a frame the clock moved, never once a draw: Resolume draws each
+	//instant two or more times (preview, output, thumbnails), and a frame
+	//number counted per draw keyed the walk's normals to how many of them
+	//were showing it. The first frame counts, so frame n still draws normal
+	//n, as DriftWalkAt replays it for the OpenFX build (`cctest --repeat`).
+	if( frameIndex == 0 || dt > 0.0 || perDraw )
+	{
+		driftWalk = model::DriftStep( driftWalk, dt, frameIndex );
+		++frameIndex;
+	}
 
 	//---------------------------------------------------------------------
 	// The settings, as the uniforms the two passes read. Chain.cpp works
@@ -363,6 +402,8 @@ chain::HostValues Ccu::hostValues() const
 //---------------------------------------------------------------------------
 FFResult Ccu::DeInitGL()
 {
+	HostGLState host( !( perturb & model::kPerturbLeaveGLState ) );
+
 	linearShader.FreeGLResources();
 	processShader.FreeGLResources();
 	quad.Release();

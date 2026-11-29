@@ -54,9 +54,11 @@
  * frame, paused by Pause and stepped by Step. The drift's dt is the difference
  * between two of those, and a backwards step (Restart) is treated as the
  * plugin's jump: one nominal frame of 1/60 s. The frame counter that seeds the
- * walk's normal increments on every render, as the plugin's does on every
- * ProcessOpenGL; a redraw with the clock stopped (a slider moved while paused)
- * has dt = 0, and DriftStep returns the walk unchanged, as it does in the C++.
+ * walk's normal counts the frames the clock moved on (and the first), as the
+ * plugin's does: Resolume draws each instant more than once, and the plugin
+ * no longer counts draws. A redraw with the clock stopped (a slider moved
+ * while paused) has dt = 0, leaves the walk unchanged and draws no normal, as
+ * it does in the C++.
  *
  * ------------------------------------------------------------ what is missing
  *
@@ -140,7 +142,17 @@ float knee( float c )
 void main()
 {
 	vec4 src = texture( InputTexture, uv * MaxUV );
-	vec3 v   = max( src.rgb, vec3( 0.0 ) );
+
+	//An effect's input is premultiplied, and nothing in this chain is linear
+	//in it: the OETF, the knee, the pedestal and the clip would all act on
+	//the alpha as well as the picture. So the chain runs on straight colour,
+	//divided out here and multiplied back at the end of the process pass. At
+	//alpha 1 the colour is taken as it is, so an opaque clip's arithmetic is
+	//untouched; a transparent pixel has no colour, and is black.
+	//Perturb 128: the premultiplied colour taken as it is, as it was (a
+	//negative control).
+	vec3 straight = src.a >= 1.0 || ( Perturb & 128 ) != 0 ? src.rgb : ( src.a > 0.0 ? src.rgb / src.a : vec3( 0.0 ) );
+	vec3 v        = max( straight, vec3( 0.0 ) );
 
 	//The clip stands in for scene light: linearise, then head-end gain.
 	vec3 lin = vec3( linearise( v.r ), linearise( v.g ), linearise( v.b ) ) * MasterGain;
@@ -312,10 +324,17 @@ void main()
 	if( ShowDetail != 0 )
 		v = vec3( 0.5 + D );
 
-	//The mix written out: at MixAmount = 1 this is v * 1 + src * 0, which
-	//is exactly v. mix() may be evaluated as src + ( v - src ) * a, which
-	//is not (GLSL 4.10 8.3 promises the form, not the rounding).
-	vec3 result = v * MixAmount + src.rgb * ( 1.0 - MixAmount );
+	//Premultiplied again: the linear pass divided the alpha out. v * a is v
+	//exactly at alpha 1 and nothing in a transparent pixel, so no pedestal,
+	//halo or detail view reaches what the clip keyed away; the source's side
+	//of the mix is the source as the host handed it.
+	//
+	//The mix written out: at MixAmount = 1 this is v a * 1 + src * 0, which
+	//is exactly v a. mix() may be evaluated as src + ( v - src ) * a, which
+	//is not (GLSL 4.10 8.3 promises the form, not the rounding). Perturb 128
+	//leaves v as it is (a negative control).
+	float alpha = ( Perturb & 128 ) != 0 ? 1.0 : src.a;
+	vec3 result = ( v * alpha ) * MixAmount + src.rgb * ( 1.0 - MixAmount );
 	fragColor   = vec4( result, src.a );
 }
 `;
@@ -610,9 +629,13 @@ function createRenderer(gl, quad) {
       const now = time;
       const dt = now < lastNow ? K_NOMINAL_FRAME_SECONDS : Math.max(0.0, now - lastNow);
       lastNow = now;
-      driftWalk = driftStep(driftWalk, dt, frameIndex);
-      const thisFrame = frameIndex;
-      frameIndex = (frameIndex + 1) >>> 0;
+      // Once a frame the clock moved, never once a draw (and the first frame,
+      // so frame n draws normal n): Ccu::ProcessOpenGL.
+      if (frameIndex === 0 || dt > 0.0) {
+        driftWalk = driftStep(driftWalk, dt, frameIndex);
+        frameIndex = (frameIndex + 1) >>> 0;
+      }
+      const thisFrame = frameIndex - 1;
 
       //------------------------------------------------------------------
       // The settings, in physical units.
@@ -909,7 +932,7 @@ const demo = mountDemo({
   differences: [
     'The shaders are the plugin’s. The vertex shader and the two fragment passes are the plugin’s own GLSL, and demo/tools/check_shaders.py fails the repository’s verify script if a character of any of the three drifts from source/Shaders.cpp.',
     'The CPU half is a PORT, checked by nothing but a reader. Everything the C++ computes on the way to a uniform is written out again in JavaScript doubles: Controls.cpp function for function; Model.h’s OETF family (a and k from the exponent by continuity at the break, once a frame, and the inverse at exactly 0.45), the matrices as derivations (Saturation, Rodrigues’ hue rotation about grey, SMPTE 170M to BT.709 primaries from the chromaticities through a 3×3 inverse) times the Saturation control, the drift’s PCG hash, Box–Muller normal and Ornstein–Uhlenbeck step; and Ccu::ProcessOpenGL’s two draws with their uniforms. Doubles are the same width on both sides, but pow, exp, log, cos and sqrt are the JavaScript engine’s rather than libm’s and may differ in the last bit. cctest proves the C++ and the GLSL and has never heard of this page.',
-    'The clock is the kit’s, not the plugin’s. The plugin votes on the unit of the host’s SetTime and keeps an origin and offset in double, believing a delta unless it is backwards or over half a second. Here the clock is seconds accumulated from the page’s frame deltas, clamped to 0.1 s a frame, paused by Pause and stepped by Step; the drift’s dt is the difference of two readings, and a backwards reading (Restart) is treated as the plugin’s jump, one nominal frame of 1/60 s. The frame counter that seeds the walk increments on every render, as the plugin’s does on every ProcessOpenGL. The walk starts at zero when the page starts, as it does at InitGL, and with the plugin’s own seed, so a reload replays the same walk.',
+    'The clock is the kit’s, not the plugin’s. The plugin votes on the unit of the host’s SetTime and keeps an origin and offset in double, believing a delta unless it is backwards or over half a second. Here the clock is seconds accumulated from the page’s frame deltas, clamped to 0.1 s a frame, paused by Pause and stepped by Step; the drift’s dt is the difference of two readings, and a backwards reading (Restart) is treated as the plugin’s jump, one nominal frame of 1/60 s. The frame counter that seeds the walk counts the frames the clock moved on, as the plugin’s does: a redraw at a stopped clock draws no new normal. The walk starts at zero when the page starts, as it does at InitGL, and with the plugin’s own seed, so a reload replays the same walk.',
     'A float render target is required. The linear picture is RGBA32F in the plugin and WebGL2 can only render into one through EXT_color_buffer_float, so this page refuses to start without it rather than falling back to 8 bits, where the chain would run on quantised linear light. The buffer is sampled NEAREST with texelFetch as in the plugin; nothing filters or blends a float here.',
     'The host’s texture is the picture here. The plugin scales its reads of the host’s texture by MaxUV, the fraction a padded texture’s picture occupies; the kit’s clip textures are never padded, so MaxUV is ( 1, 1 ). And the host’s viewport, into which the process pass draws, is the whole canvas at the composition size, which is also the clip’s size — the process pass’s texelFetch at gl_FragCoord assumes exactly that, as it does in a host whose viewport matches its input.',
     'The 3×3 goes to the GPU column-major with transpose false, where the C++ hands glUniformMatrix3fv a row-major array with GL_TRUE. Same nine numbers in the same slots.',

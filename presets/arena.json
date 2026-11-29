@@ -1,0 +1,165 @@
+{
+  "SW CCU": {
+    "kind": "effect",
+    "uid": "CC01",
+    "keep": [
+      "Skin Hue",
+      "Skin Width",
+      "Show Detail",
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Clean Studio",
+        "params": {
+          "Master Gain": 0.25,
+          "Master Black": 0.25,
+          "White Clip": 0.5,
+          "Drift": 0.0,
+          "Matrix": "Standard",
+          "Saturation": 0.5,
+          "Detail Level": 0.15,
+          "Crispening Freq": 0.0,
+          "H/V Ratio": 0.5,
+          "Coring": 0.35,
+          "Level Dependence": 0.7,
+          "Skin Detail": 0.6,
+          "Knee On": true,
+          "Knee Point": 0.75,
+          "Knee Slope": 0.4,
+          "Gamma": 0.5,
+          "Black Gamma": 0.1
+        },
+        "leave": [
+          "R Gain",
+          "B Gain"
+        ]
+      },
+      {
+        "name": "Over-Sharpened",
+        "params": {
+          "Master Gain": 0.25,
+          "Master Black": 0.25,
+          "White Clip": 0.5,
+          "Drift": 0.15,
+          "Matrix": "High Saturation",
+          "Saturation": 0.55,
+          "Detail Level": 0.8,
+          "Crispening Freq": 0.375,
+          "H/V Ratio": 0.5,
+          "Coring": 0.05,
+          "Level Dependence": 0.1,
+          "Skin Detail": 0.0,
+          "Knee On": true,
+          "Knee Point": 0.5,
+          "Knee Slope": 0.25,
+          "Gamma": 0.55,
+          "Black Gamma": 0.2
+        },
+        "leave": [
+          "R Gain",
+          "B Gain"
+        ]
+      },
+      {
+        "name": "Blown Highlights",
+        "params": {
+          "Master Gain": 0.4,
+          "Master Black": 0.25,
+          "White Clip": 0.5,
+          "R Gain": 0.6,
+          "B Gain": 0.45,
+          "Drift": 0.15,
+          "Matrix": "Standard",
+          "Saturation": 0.5,
+          "Detail Level": 0.3,
+          "Crispening Freq": 0.125,
+          "H/V Ratio": 0.5,
+          "Coring": 0.3,
+          "Level Dependence": 0.5,
+          "Skin Detail": 0.4,
+          "Knee On": false,
+          "Gamma": 0.5,
+          "Black Gamma": 0.2
+        }
+      },
+      {
+        "name": "Film-like Soft",
+        "params": {
+          "Master Gain": 0.25,
+          "Master Black": 0.3,
+          "White Clip": 0.5,
+          "Drift": 0.0,
+          "Matrix": "Film-like",
+          "Saturation": 0.45,
+          "Detail Level": 0.1,
+          "Crispening Freq": 0.125,
+          "H/V Ratio": 0.5,
+          "Coring": 0.5,
+          "Level Dependence": 0.8,
+          "Skin Detail": 0.8,
+          "Knee On": true,
+          "Knee Point": 0.33,
+          "Knee Slope": 0.15,
+          "Gamma": 0.4,
+          "Black Gamma": 0.5
+        },
+        "leave": [
+          "R Gain",
+          "B Gain"
+        ]
+      },
+      {
+        "name": "Vintage Tube Cam",
+        "params": {
+          "Master Gain": 0.25,
+          "Master Black": 0.35,
+          "White Clip": 0.45,
+          "R Gain": 0.55,
+          "B Gain": 0.45,
+          "Drift": 0.6,
+          "Matrix": "Identity",
+          "Saturation": 0.4,
+          "Detail Level": 0.4,
+          "Crispening Freq": 0.25,
+          "H/V Ratio": 0.75,
+          "Coring": 0.2,
+          "Level Dependence": 0.3,
+          "Skin Detail": 0.2,
+          "Knee On": true,
+          "Knee Point": 0.5,
+          "Knee Slope": 0.25,
+          "Gamma": 0.45,
+          "Black Gamma": 0.4
+        }
+      },
+      {
+        "name": "Low-Light Gain Up",
+        "params": {
+          "Master Gain": 0.42,
+          "Master Black": 0.27,
+          "White Clip": 0.5,
+          "Drift": 0.25,
+          "Matrix": "Standard",
+          "Saturation": 0.4,
+          "Detail Level": 0.3,
+          "Crispening Freq": 0.125,
+          "H/V Ratio": 0.5,
+          "Coring": 0.5,
+          "Level Dependence": 1.0,
+          "Skin Detail": 0.4,
+          "Knee On": true,
+          "Knee Point": 0.35,
+          "Knee Slope": 0.15,
+          "Gamma": 0.5,
+          "Black Gamma": 0.7
+        },
+        "leave": [
+          "R Gain",
+          "B Gain"
+        ]
+      }
+    ]
+  }
+}

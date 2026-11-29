@@ -75,6 +75,20 @@ public:
 		clock.SetScaleForTest( 1.0 );
 	}
 
+	/// Or the unit left to the vote: the wall clock the vote measures the
+	/// host's against, in seconds, so the harness can send Resolume's
+	/// milliseconds as a host at a stated rate would (`cctest --repeat`).
+	void SetClockWallForTest( double seconds )
+	{
+		clock.SetWallForTest( seconds );
+	}
+
+	/// The clock's settled unit: 0 undecided, 1 seconds, 0.001 milliseconds.
+	double ClockScaleForTest() const
+	{
+		return clock.ClockScale();
+	}
+
 	/// The drift walk's normalised value, for the harness to print.
 	double DriftStateForTest() const
 	{

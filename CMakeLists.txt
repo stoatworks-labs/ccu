@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(CCU
-    VERSION 0.2.0
+    VERSION 0.2.1
     LANGUAGES CXX
 )
 
@@ -109,12 +109,21 @@ add_library(ccu_core OBJECT
     source/Shaders.cpp
     source/Ccu.h
     source/Ccu.cpp
+    source/ArenaPresets.h
+    source/ArenaPresets.cpp
 )
 
 target_include_directories(ccu_core PUBLIC source)
 target_link_libraries(ccu_core PUBLIC ffgl::sdk ccu_dsp)
 target_compile_definitions(ccu_core PUBLIC CCU_VERSION="${PROJECT_VERSION}")
 set_target_properties(ccu_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Arena-native presets (presets/arena/**.xml, built by arena_presets.py),
+# written into Resolume's preset folder on first load under a ledger keyed by
+# CC01. See source/ArenaPresets.h.
+# Anywhere but Resolume it writes nothing.
+include(cmake/ArenaPresets.cmake)
+arena_presets_embed(ccu_core "${CMAKE_CURRENT_SOURCE_DIR}/presets/arena" CC01)
 
 find_package(Threads REQUIRED)
 target_link_libraries(ccu_core PUBLIC Threads::Threads)

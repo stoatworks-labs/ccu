@@ -33,7 +33,9 @@
 namespace ccu::diag
 {
 
-/// Open the log file and record the plugin build, once per process.
+/// Record the plugin build, once per process. Called from InitGL, never the
+/// constructor: the folder is made (mkdir(2), not a shell) and the file
+/// named by the first line written, so constructing touches no disk.
 void init();
 
 void info( const std::string& message );

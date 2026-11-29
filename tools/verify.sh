@@ -20,6 +20,9 @@
 #                                 the OETF, the matrices and the drift
 #                   --names       nothing a host will silently truncate; the
 #                                 host reads SW CCU / CC01 / effect
+#                   --construct   the first constructor takes microseconds
+#                                 and touches no disk; the log folder is
+#                                 made by the first line, by mkdir(2)
 #   physics       every rendering check, at TWO rasters: 320x180, which is
 #                 what CI renders at, and 1280x720. Each is measured out of
 #                 the picture, against a tolerance derived per operation:
@@ -47,6 +50,15 @@
 #                                 the defaults, at settings that move every
 #                                 stage, at a drifting frame and under every
 #                                 perturbation; and a control case differs
+#                   --alpha       a premultiplied clip keeps its key: alpha
+#                                 x the opaque render, transparent pixels
+#                                 exactly black, a soft edge as the OpenFX
+#                                 build renders it
+#                   --repeat      three draws an instant, and Resolume's
+#                                 milliseconds through the unit vote, give
+#                                 the reel drawn once, byte for byte
+#                   --glstate     the host's GL state comes back as handed
+#                                 over, and none of it reaches a pass
 #   pipe          the fleet's --pipe contract: whole frames only, a cue naming
 #                 no control refused, and exit 1 -- not a silent 0, not a
 #                 SIGPIPE 141 -- on a failed render or a closed stdout, the
@@ -153,7 +165,7 @@ else
 fi
 
 step "offline (no GL)"
-for check in laws names; do
+for check in construct laws names; do
 	if out=$("$CCTEST" --$check 2>&1); then
 		summary=$( printf '%s\n' "$out" | grep -v '^$' | grep -v 'checks,' | grep -v '^   ' | tail -1 )
 		pass "cctest --$check: $summary"
@@ -165,7 +177,7 @@ done
 
 for size in 320x180 1280x720; do
 	step "physics at $size"
-	for check in identity detail coring knee gamma order skin negative cpu; do
+	for check in identity detail coring knee gamma order skin negative cpu alpha repeat glstate; do
 		if out=$("$CCTEST" --$check --size $size 2>&1); then
 			pass "cctest --$check: $( printf '%s\n' "$out" | grep -v '^$' | grep -v 'checks,' | grep -v '(note' | tail -1 | sed 's/^ *//' )"
 		else
@@ -448,6 +460,22 @@ if [ "$(uname)" = "Darwin" ] && [ -d "$OFXB" ]; then
 		*)
 			printf '   skipped: no test host with --quirks (set OFXHOST to one) -- the no-frame-rate fallback is unchecked\n' ;;
 	esac
+fi
+
+# ---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 printf '\n'

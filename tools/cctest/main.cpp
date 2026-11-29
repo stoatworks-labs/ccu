@@ -40,7 +40,22 @@
 		                                stage, at a drifting frame and under
 		                                every perturbation; and a control
 		                                case that must differ
+		cctest --alpha                  a premultiplied clip, as Resolume hands
+		                                an effect one: a uniform alpha gives
+		                                alpha x the opaque render, a key's
+		                                transparent pixels stay transparent
+		                                black, and its soft edge renders as
+		                                the OpenFX build renders it
+		cctest --repeat                 every instant drawn three times, and
+		                                Resolume's milliseconds through the
+		                                unit vote, render the reel drawn
+		                                once, byte for byte, drift and all
+		cctest --glstate                the host's GL state comes back as it
+		                                was handed over, and none of it
+		                                reaches a pass
 		cctest --bench-cpu              that copy's cost, no GL
+		cctest --construct              the first constructor takes
+		                                microseconds and touches no disk
 		cctest --laws --names           the checks that need no GL
 		cctest --bench                  the render cost
 		cctest --dump-shaders DIR       the exact GLSL the plugin compiles
@@ -57,6 +72,7 @@
 #include "Chain.h"
 #include "Controls.h"
 #include "CpuChain.h"
+#include "Diag.h"
 #include "Model.h"
 #include "Shaders.h"
 
@@ -76,6 +92,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -631,6 +648,9 @@ struct Session
 	bool floatOutput = true;
 	double fps       = 60.0;
 	int64_t frame    = 0;
+	/// False leaves the clock's unit to the vote, for a run that sends
+	/// Resolume's milliseconds (`--repeat`).
+	bool declareSeconds = true;
 
 	GLuint sourceTexture = 0;
 	GLuint outputTexture = 0;
@@ -671,7 +691,8 @@ struct Session
 	{
 		width  = w;
 		height = h;
-		plugin.SetClockSecondsForTest();
+		if( declareSeconds )
+			plugin.SetClockSecondsForTest();
 		FFGLViewportStruct viewport = {};
 		viewport.width              = static_cast< FFUInt32 >( width );
 		viewport.height             = static_cast< FFUInt32 >( height );
@@ -708,13 +729,31 @@ struct Session
 		return ok;
 	}
 
-	bool render( const std::vector< unsigned char >& pixels )
+	void upload( const std::vector< unsigned char >& pixels )
 	{
 		const std::vector< unsigned char > flipped = flipRows( pixels, width, height );
 		glBindTexture( GL_TEXTURE_2D, sourceTexture );
 		glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, flipped.data() );
 		glBindTexture( GL_TEXTURE_2D, 0 );
+	}
+
+	bool render( const std::vector< unsigned char >& pixels )
+	{
+		upload( pixels );
 		return renderNow();
+	}
+
+	/// One draw at a stated host time, the output cleared first: what a
+	/// host's preview, output or thumbnail does. The frame counter is left
+	/// alone, so the caller says which instant it is.
+	bool drawAt( double hostTime )
+	{
+		plugin.SetTime( hostTime );
+		glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
+		glViewport( 0, 0, width, height );
+		glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+		glClear( GL_COLOR_BUFFER_BIT );
+		return plugin.ProcessOpenGL( &process ) == FF_SUCCESS;
 	}
 
 	bool render( const Picture& pixels )
@@ -814,20 +853,34 @@ struct Worst
 Picture identityPicture( int W, int H )
 {
 	//Every channel its own ramp, alpha its own, so a channel swap or a
-	//dropped alpha is visible; the ramps cover 0..1 at both segments of the
-	//OETF.
+	//dropped alpha is visible; the straight ramps cover 0..1 at both
+	//segments of the OETF. Premultiplied, as an effect's input is: the top
+	//row is a quarter opaque, the bottom row whole.
 	Picture p( static_cast< size_t >( W ) * H * 4 );
 	for( int y = 0; y < H; ++y )
 		for( int x = 0; x < W; ++x )
 		{
 			float* px      = p.data() + ( static_cast< size_t >( y ) * W + x ) * 4;
 			const double u = ( x + 0.5 ) / W, v = ( y + 0.5 ) / H;
-			px[ 0 ]        = static_cast< float >( u );
-			px[ 1 ]        = static_cast< float >( 1.0 - u * 0.7 );
-			px[ 2 ]        = static_cast< float >( v );
-			px[ 3 ]        = static_cast< float >( 0.25 + 0.75 * v );
+			const float a  = static_cast< float >( 0.25 + 0.75 * v );
+			px[ 0 ]        = static_cast< float >( u ) * a;
+			px[ 1 ]        = static_cast< float >( 1.0 - u * 0.7 ) * a;
+			px[ 2 ]        = static_cast< float >( v ) * a;
+			px[ 3 ]        = a;
 		}
 	return p;
+}
+
+/// The identity's bound on a premultiplied channel c at alpha a. The chain
+/// runs on the straight colour V = c / a (the linear pass divides, 2.5 ULP
+/// in GLSL 4.10: 5 kU of c) and the process pass multiplies the alpha back
+/// (correctly rounded: kU of c), so the round trip's bound at V comes back
+/// scaled by a, plus those two roundings. At alpha 1 neither happens.
+double premultipliedTolerance( double c, double a )
+{
+	if( a >= 1.0 )
+		return tolerance( c );
+	return a * tolerance( c / a ) + 6.0 * kU * c;
 }
 
 int identityCompare( const Picture& pic, const std::vector< float >& out, int W, int H, bool quiet, const char* what )
@@ -840,7 +893,7 @@ int identityCompare( const Picture& pic, const std::vector< float >& out, int W,
 			{
 				const double in  = at( pic, W, y, x, ch );
 				const double got = at( out, W, y, x, ch );
-				const double tol = tolerance( in );
+				const double tol = premultipliedTolerance( in, at( pic, W, y, x, 3 ) );
 				maxTol           = std::max( maxTol, tol );
 				worst.take( std::fabs( got - in ), tol, y * W + x );
 			}
@@ -1667,6 +1720,704 @@ int runCpu( int W, int H, int perturb, bool quiet = false )
 }
 
 //---------------------------------------------------------------------------
+// --alpha: a keyed clip, premultiplied, as Resolume hands an effect its
+// input and reads its output.
+//
+// The chain is not linear in the colour -- the OETF, the knee, the black
+// gamma, the pedestal, the clip -- so run on premultiplied colour it treats
+// a half-transparent pixel as a darker one: a key's soft edge comes out a
+// different colour from the clip inside it, and a pedestal or the detail
+// view paints colour into pixels the key made transparent, which Resolume
+// then ADDS over the layers underneath. Each picture here is the test card
+// premultiplied by an alpha, and the claims are:
+//
+//   - a uniform alpha a gives a x the opaque render, channel for channel
+//     (the same chain on the same straight colour, multiplied back);
+//   - every pixel the key made transparent stays exactly transparent black,
+//     at the defaults, with the pedestal and the black gamma up, and in the
+//     detail view;
+//   - a key with a soft edge renders as the OpenFX build renders it: its CPU
+//     chain on straight colour, divided out as its marshalling divides
+//     (gatherRow) and multiplied back as it scatters (scatterPixel).
+//
+// The tolerance for the first and last is kCpuTolerance, and for the same
+// reason: the straight colour the GPU recovers by a divide is a few ULP off
+// the opaque card's, and pow and atan move it by a few more. What the check
+// is for -- the chain run on premultiplied colour -- moves a half-alpha
+// pixel by 1e-2 and up.
+//---------------------------------------------------------------------------
+
+/// The card, premultiplied by alpha( x, y ).
+template< typename Alpha >
+Picture keyedCard( int W, int H, Alpha alpha )
+{
+	Picture p = cardPicture( W, H, 1.0 );
+	for( int y = 0; y < H; ++y )
+		for( int x = 0; x < W; ++x )
+		{
+			float* px     = p.data() + ( static_cast< size_t >( y ) * W + x ) * 4;
+			const float a = static_cast< float >( alpha( x, y ) );
+			px[ 0 ] *= a;
+			px[ 1 ] *= a;
+			px[ 2 ] *= a;
+			px[ 3 ] = a;
+		}
+	return p;
+}
+
+/// The OpenFX build on a premultiplied picture: divided out as gatherRow
+/// divides, the CPU chain, multiplied back as scatterPixel multiplies.
+std::vector< float > cpuRenderPremultiplied( const ccu::chain::Uniforms& u, const Picture& pic, int W, int H )
+{
+	Picture straight( pic );
+	for( size_t i = 0; i < straight.size(); i += 4 )
+	{
+		const float a = straight[ i + 3 ];
+		for( int c = 0; c < 3; ++c )
+			straight[ i + c ] = a > 0.0f ? straight[ i + c ] / a : 0.0f;
+	}
+	std::vector< float > out = cpuRender( u, straight, W, H );
+	for( size_t i = 0; i < out.size(); i += 4 )
+		for( int c = 0; c < 3; ++c )
+			out[ i + c ] *= out[ i + 3 ];
+	return out;
+}
+
+bool renderSettings( const std::vector< std::string >& settings, int perturb, int W, int H, const Picture& pic, std::vector< float >& out,
+                     ccu::chain::Uniforms* uniforms = nullptr )
+{
+	Session s;
+	for( const std::string& setting : settings )
+	{
+		std::string error;
+		if( !applySetting( s.plugin, setting, error ) )
+		{
+			std::fprintf( stderr, "%s\n", error.c_str() );
+			return false;
+		}
+	}
+	s.plugin.SetPerturbForTest( perturb );
+	if( !s.begin( W, H ) || !s.render( pic ) )
+		return false;
+	out = s.readBackFloat();
+	if( uniforms )
+		*uniforms = ccu::chain::Resolve( hostValuesOf( s.plugin ), 0.0, 0 );
+	s.end();
+	return true;
+}
+
+int runAlpha( int W, int H, int perturb, bool quiet = false )
+{
+	if( !quiet )
+		std::printf( "== alpha at %dx%d: a premultiplied clip keeps its key (tolerance %.0e)\n", W, H, kCpuTolerance );
+	int failed = 0;
+
+	struct Case
+	{
+		const char* what;
+		std::vector< std::string > settings;
+	};
+	//Drift 0 throughout: one frame each, and the CPU side is handed the walk
+	//at 0, which is what a first frame is anyway.
+	const std::vector< Case > cases = {
+		{ "the defaults", { "Drift=0" } },
+		{ "the pedestal and the black gamma up", { "Drift=0", "Master Black=1", "Black Gamma=1" } },
+		{ "everything moved", { "Drift=0", "Master Gain=0.6", "Master Black=0.6", "White Clip=0.2", "R Gain=0.7", "B Gain=0.3", "Matrix=3",
+		                        "Saturation=0.8", "Detail Level=0.8", "Crispening Freq=0.33", "H/V Ratio=0.7", "Coring=0.1", "Level Dependence=0.9",
+		                        "Knee Point=0.2", "Knee Slope=0.1", "Gamma=0.8", "Black Gamma=0.9", "Mix=0.7" } },
+		{ "the detail view", { "Drift=0", "Show Detail=1", "Detail Level=1" } },
+	};
+
+	//A key: an opaque disc on transparency with a soft edge 12 px wide, so
+	//the edge has every alpha and the transparent field is wider than the
+	//detail kernel reaches.
+	const double cx = 0.5 * W, cy = 0.5 * H, radius = 0.32 * std::min( W, H ), soft = 12.0;
+	auto key = [ & ]( int x, int y ) {
+		const double r = std::hypot( x + 0.5 - cx, y + 0.5 - cy );
+		return std::clamp( ( radius + soft - r ) / soft, 0.0, 1.0 );
+	};
+	const Picture keyed = keyedCard( W, H, key );
+
+	for( const Case& c : cases )
+	{
+		std::vector< float > opaque;
+		ccu::chain::Uniforms u = {};
+		if( !renderSettings( c.settings, perturb, W, H, cardPicture( W, H, 1.0 ), opaque, &u ) )
+			return report( false, quiet, "render failed: %s", c.what );
+
+		//A uniform alpha: a x the opaque picture.
+		for( double a : { 0.5, 0.3 } )
+		{
+			const Picture pic = keyedCard( W, H, [ a ]( int, int ) { return a; } );
+			std::vector< float > out;
+			if( !renderSettings( c.settings, perturb, W, H, pic, out ) )
+				return report( false, quiet, "render failed: %s at alpha %.1f", c.what, a );
+			double worst = 0.0, alphaWorst = 0.0;
+			size_t beyond = 0;
+			for( size_t i = 0; i < out.size(); ++i )
+			{
+				if( i % 4 == 3 )
+				{
+					alphaWorst = std::max( alphaWorst, static_cast< double >( std::fabs( out[ i ] - pic[ i ] ) ) );
+					continue;
+				}
+				const double e = std::fabs( static_cast< double >( out[ i ] ) - static_cast< double >( static_cast< float >( a ) ) * opaque[ i ] );
+				worst          = std::max( worst, e );
+				beyond += e > kCpuTolerance;
+			}
+			failed += report( beyond == 0 && alphaWorst == 0.0, quiet, "%s, the card at alpha %.1f: %.1f x the opaque render to %.2e, %zu channels past tolerance; alpha bitwise",
+			                  c.what, a, a, worst, beyond );
+		}
+
+		//The key: transparent stays transparent, and the soft edge is the
+		//OpenFX build's.
+		std::vector< float > out;
+		if( !renderSettings( c.settings, perturb, W, H, keyed, out ) )
+			return report( false, quiet, "render failed: %s, keyed", c.what );
+		double leaked     = 0.0;
+		size_t leaking    = 0, transparent = 0;
+		for( size_t i = 0; i < out.size(); i += 4 )
+		{
+			if( keyed[ i + 3 ] != 0.0f )
+				continue;
+			++transparent;
+			const double m = std::max( { std::fabs( out[ i ] ), std::fabs( out[ i + 1 ] ), std::fabs( out[ i + 2 ] ), std::fabs( out[ i + 3 ] ) } );
+			leaked         = std::max( leaked, m );
+			leaking += m != 0.0;
+		}
+		failed += report( leaking == 0, quiet, "  keyed: %zu of %zu transparent pixels carry colour (worst %.2e); every one must be 0", leaking, transparent, leaked );
+		const CpuCompare r = compareCpu( out, cpuRenderPremultiplied( u, keyed, W, H ) );
+		failed += report( r.beyond == 0 && r.alpha == 0.0, quiet, "  keyed: against the OpenFX build's arithmetic, worst %.2e, %zu channels past tolerance, %zu differ at 8 bits; alpha bitwise",
+		                  r.worst, r.beyond, r.eightBit );
+	}
+	return failed;
+}
+
+//---------------------------------------------------------------------------
+// --repeat: Resolume draws each instant more than once.
+//
+// The preview, the output and the thumbnails each draw the same instant, with
+// SetTime repeating the same time, and Resolume sends that time in
+// milliseconds from a clock that has been running for a day. The drift is
+// the one thing here that moves with time, so a reel must come out the same
+// three ways: in seconds drawn once an instant; in seconds drawn three times
+// an instant, every draw of an instant the same picture; and in Resolume's
+// milliseconds, the unit left to the vote against a wall clock that moves
+// with the frames, drawn three times an instant a millisecond apart. At 60
+// and 50 frames a second, so the frame the vote settles on is not a nominal
+// 1/60 s by luck.
+//
+// Byte for byte at 8 bits, and the walk itself: exactly, in seconds; to
+// 1e-9 in milliseconds, where the host's day-long clock leaves its own
+// rounding (~1e-11 s) in every dt.
+//---------------------------------------------------------------------------
+int runRepeat( int W, int H, int perturb, bool quiet = false )
+{
+	if( !quiet )
+		std::printf( "== repeat at %dx%d: every instant drawn three times, and in Resolume's milliseconds\n", W, H );
+	int failed               = 0;
+	constexpr int kFrames    = 90;
+	constexpr int kDraws     = 3;
+	const double kMsOrigin   = 88113550.0;//a Resolume clock, measured, in ms
+
+	struct Way
+	{
+		int draws;
+		bool ms;
+	};
+	const Way ways[ 3 ] = { { 1, false }, { kDraws, false }, { kDraws, true } };
+
+	for( const double fps : { 60.0, 50.0 } )
+		for( const char* drift : { "Drift=1", "Drift=0.15" } )
+		{
+			Session sessions[ 3 ];
+			bool ok = true;
+			for( int w = 0; w < 3 && ok; ++w )
+			{
+				Session& s       = sessions[ w ];
+				s.floatOutput    = false;
+				s.fps            = fps;
+				s.declareSeconds = !ways[ w ].ms;
+				std::string error;
+				applySetting( s.plugin, drift, error );
+				s.plugin.SetPerturbForTest( perturb );
+				ok = s.begin( W, H );
+			}
+			int differ[ 3 ] = { 0, 0, 0 }, withinInstant[ 3 ] = { 0, 0, 0 };
+			double walkApart[ 3 ] = { 0.0, 0.0, 0.0 };
+			for( int k = 0; k < kFrames && ok; ++k )
+			{
+				const double t = static_cast< double >( k ) / fps;
+				const std::vector< unsigned char > card = buildCard( W, H, k );
+				std::vector< unsigned char > once;
+				double onceWalk = 0.0;
+				for( int w = 0; w < 3 && ok; ++w )
+				{
+					Session& s = sessions[ w ];
+					s.upload( card );
+					std::vector< unsigned char > first;
+					bool same = true;
+					for( int d = 0; d < ways[ w ].draws && ok; ++d )
+					{
+						if( ways[ w ].ms )
+						{
+							s.plugin.SetClockWallForTest( t + 0.001 * d );
+							ok = s.drawAt( kMsOrigin + t * 1000.0 );
+						}
+						else
+							ok = s.drawAt( t );
+						const std::vector< unsigned char > picture = s.readBack();
+						if( d == 0 )
+							first = picture;
+						else
+							same = same && picture == first;
+					}
+					withinInstant[ w ] += same ? 0 : 1;
+					if( w == 0 )
+					{
+						once     = first;
+						onceWalk = s.plugin.DriftStateForTest();
+					}
+					else
+					{
+						differ[ w ] += first != once;
+						walkApart[ w ] = std::max( walkApart[ w ], std::fabs( s.plugin.DriftStateForTest() - onceWalk ) );
+					}
+				}
+			}
+			const double settled = sessions[ 2 ].plugin.ClockScaleForTest();
+			for( Session& s : sessions )
+				s.end();
+			if( !ok )
+				return report( false, quiet, "render failed at %.0f fps", fps );
+			failed += report( differ[ 1 ] == 0 && walkApart[ 1 ] == 0.0 && withinInstant[ 1 ] == 0, quiet,
+			                  "%.0f fps, %-10s %d frames drawn three times an instant: %d differ from drawn once, the walk %.1e apart; %d instants whose draws disagree",
+			                  fps, drift, kFrames, differ[ 1 ], walkApart[ 1 ], withinInstant[ 1 ] );
+			failed += report( differ[ 2 ] == 0 && walkApart[ 2 ] <= 1e-9 && withinInstant[ 2 ] == 0 && settled == 0.001, quiet,
+			                  "%.0f fps, %-10s in Resolume's milliseconds through the vote (settled on %g): %d frames differ, the walk %.1e apart (bound 1e-9); "
+			                  "%d instants whose draws disagree",
+			                  fps, drift, settled, differ[ 2 ], walkApart[ 2 ], withinInstant[ 2 ] );
+			//A negative control needs one failure.
+			if( quiet && failed > 0 )
+				return failed;
+		}
+	return failed;
+}
+
+//---------------------------------------------------------------------------
+// --glstate
+//
+// A host is promised nothing about what a plugin leaves behind but what it
+// handed over, and Resolume renders the rest of the composition with it. The
+// other way round, the host's blend, scissor, depth, cull and pixel-store
+// state must not reach this plugin's passes. Every item is set to something
+// no default is, the plugin is initialised, draws, and is deinitialised under
+// it, and each item is read back after every call; the picture must be the
+// one a clean context makes, byte for byte. Standards' check, with this
+// plugin's two texture units.
+//---------------------------------------------------------------------------
+GLuint hostProgram()
+{
+	const char* vs = "#version 410 core\nvoid main() { gl_Position = vec4( 0.0 ); }\n";
+	const char* fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+	const GLuint v = glCreateShader( GL_VERTEX_SHADER ), f = glCreateShader( GL_FRAGMENT_SHADER );
+	glShaderSource( v, 1, &vs, nullptr );
+	glShaderSource( f, 1, &fs, nullptr );
+	glCompileShader( v );
+	glCompileShader( f );
+	const GLuint p = glCreateProgram();
+	glAttachShader( p, v );
+	glAttachShader( p, f );
+	glLinkProgram( p );
+	glDeleteShader( v );
+	glDeleteShader( f );
+	return p;
+}
+
+struct HostState
+{
+	/// The units this plugin binds (the picture and the linear buffer), and
+	/// one more it must not touch either.
+	static constexpr int kUnits = 3;
+
+	GLuint program = 0, vao = 0, arrayBuffer = 0, pack = 0, unpack = 0, readFbo = 0;
+	GLuint textures[ kUnits ] = {};
+	int w = 0, h = 0;
+
+	void Create( int width, int height )
+	{
+		w       = width;
+		h       = height;
+		program = hostProgram();
+		glGenVertexArrays( 1, &vao );
+		glGenBuffers( 1, &arrayBuffer );
+		glGenBuffers( 1, &pack );
+		glGenBuffers( 1, &unpack );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, pack );
+		glBufferData( GL_PIXEL_PACK_BUFFER, 64, nullptr, GL_STREAM_READ );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack );
+		glBufferData( GL_PIXEL_UNPACK_BUFFER, 64, nullptr, GL_STREAM_DRAW );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		glGenTextures( kUnits, textures );
+		for( GLuint t : textures )
+		{
+			glBindTexture( GL_TEXTURE_2D, t );
+			glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr );
+		}
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		glGenFramebuffers( 1, &readFbo );
+		glBindFramebuffer( GL_FRAMEBUFFER, readFbo );
+		glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[ 0 ], 0 );
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+	}
+
+	/// Everything set to something no default is. The draw framebuffer is the
+	/// host's output, as a host binds it; the viewport is the output's.
+	void Dirty( GLuint outputFbo ) const
+	{
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, outputFbo );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, readFbo );
+		glViewport( 0, 0, w, h );
+		glClearColor( 0.1f, 0.2f, 0.3f, 0.4f );
+		glEnable( GL_BLEND );
+		glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ZERO );
+		glEnable( GL_SCISSOR_TEST );
+		glScissor( w / 4, h / 4, w / 2, h / 2 );
+		glEnable( GL_DEPTH_TEST );
+		glEnable( GL_CULL_FACE );
+		glUseProgram( program );
+		glBindVertexArray( vao );
+		glBindBuffer( GL_ARRAY_BUFFER, arrayBuffer );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, textures[ unit ] );
+		}
+		glActiveTexture( GL_TEXTURE7 );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, pack );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack );
+		glPixelStorei( GL_PACK_ALIGNMENT, 2 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 8 );
+		glPixelStorei( GL_PACK_ROW_LENGTH, 7 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 5 );
+	}
+
+	/// The items that are not what Dirty() set, by name; the count returned.
+	int Wrong( GLuint outputFbo, std::string& which ) const
+	{
+		int wrong = 0;
+		auto want = [ & ]( bool ok, const std::string& name ) {
+			if( ok || which.find( name ) != std::string::npos )
+				return;
+			++wrong;
+			which += which.empty() ? name : ", " + name;
+		};
+		GLint i[ 4 ] = {};
+		GLfloat c[ 4 ] = {};
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, i );
+		want( i[ 0 ] == static_cast< GLint >( outputFbo ), "draw framebuffer" );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, i );
+		want( i[ 0 ] == static_cast< GLint >( readFbo ), "read framebuffer" );
+		glGetIntegerv( GL_VIEWPORT, i );
+		want( i[ 0 ] == 0 && i[ 1 ] == 0 && i[ 2 ] == w && i[ 3 ] == h, "viewport" );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, c );
+		want( c[ 0 ] == 0.1f && c[ 1 ] == 0.2f && c[ 2 ] == 0.3f && c[ 3 ] == 0.4f, "clear colour" );
+		GLint src = 0, dst = 0, srcA = 0, dstA = 0;
+		glGetIntegerv( GL_BLEND_SRC_RGB, &src );
+		glGetIntegerv( GL_BLEND_DST_RGB, &dst );
+		glGetIntegerv( GL_BLEND_SRC_ALPHA, &srcA );
+		glGetIntegerv( GL_BLEND_DST_ALPHA, &dstA );
+		want( glIsEnabled( GL_BLEND ) && src == GL_SRC_ALPHA && dst == GL_ONE && srcA == GL_ONE && dstA == GL_ZERO, "blend" );
+		glGetIntegerv( GL_SCISSOR_BOX, i );
+		want( glIsEnabled( GL_SCISSOR_TEST ) && i[ 0 ] == w / 4 && i[ 1 ] == h / 4 && i[ 2 ] == w / 2 && i[ 3 ] == h / 2, "scissor" );
+		want( glIsEnabled( GL_DEPTH_TEST ), "depth test" );
+		want( glIsEnabled( GL_CULL_FACE ), "cull face" );
+		glGetIntegerv( GL_CURRENT_PROGRAM, i );
+		want( i[ 0 ] == static_cast< GLint >( program ), "program" );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, i );
+		want( i[ 0 ] == static_cast< GLint >( vao ), "vertex array" );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, i );
+		want( i[ 0 ] == static_cast< GLint >( arrayBuffer ), "array buffer" );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, i );
+		want( i[ 0 ] == GL_TEXTURE7, "active texture unit" );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			GLint t = 0;
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &t );
+			want( t == static_cast< GLint >( textures[ unit ] ), "texture on unit " + std::to_string( unit ) );
+		}
+		glActiveTexture( GL_TEXTURE7 );
+		glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, i );
+		want( i[ 0 ] == static_cast< GLint >( pack ), "pixel-pack buffer" );
+		glGetIntegerv( GL_PIXEL_UNPACK_BUFFER_BINDING, i );
+		want( i[ 0 ] == static_cast< GLint >( unpack ), "pixel-unpack buffer" );
+		glGetIntegerv( GL_PACK_ALIGNMENT, i );
+		want( i[ 0 ] == 2, "pack alignment" );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, i );
+		want( i[ 0 ] == 8, "unpack alignment" );
+		glGetIntegerv( GL_PACK_ROW_LENGTH, i );
+		want( i[ 0 ] == 7, "pack row length" );
+		glGetIntegerv( GL_UNPACK_ROW_LENGTH, i );
+		want( i[ 0 ] == 5, "unpack row length" );
+		return wrong;
+	}
+
+	/// Back to the defaults the rest of the harness assumes.
+	static void Clean()
+	{
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+		glDisable( GL_BLEND );
+		glBlendFunc( GL_ONE, GL_ZERO );
+		glDisable( GL_SCISSOR_TEST );
+		glDisable( GL_DEPTH_TEST );
+		glDisable( GL_CULL_FACE );
+		glUseProgram( 0 );
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_PACK_ROW_LENGTH, 0 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
+		for( int unit = kUnits - 1; unit >= 0; --unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+		}
+		glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+	}
+
+	void Destroy()
+	{
+		Clean();
+		glDeleteProgram( program );
+		glDeleteVertexArrays( 1, &vao );
+		glDeleteBuffers( 1, &arrayBuffer );
+		glDeleteBuffers( 1, &pack );
+		glDeleteBuffers( 1, &unpack );
+		glDeleteTextures( kUnits, textures );
+		glDeleteFramebuffers( 1, &readFbo );
+	}
+};
+
+int runGLState( int W, int H, int perturb, bool quiet = false )
+{
+	if( !quiet )
+		std::printf( "== glstate at %dx%d: the host's GL state comes back as it was handed over, and none of it reaches a pass\n", W, H );
+	//A resize halfway, so the linear buffer is allocated (and cleared) mid-run
+	//as well as on the first frame. Drift 1, so every frame differs.
+	constexpr int kFrames   = 24;
+	constexpr int kResizeAt = 12;
+	const std::vector< std::string > settings = { "Drift=1", "Detail Level=0.6" };
+
+	auto configure = [ & ]( Session& s ) {
+		s.floatOutput = false;
+		s.plugin.SetPerturbForTest( perturb );
+		for( const std::string& setting : settings )
+		{
+			std::string error;
+			applySetting( s.plugin, setting, error );
+		}
+	};
+
+	//The picture a clean context makes.
+	std::vector< unsigned char > clean;
+	{
+		Session s;
+		configure( s );
+		if( !s.begin( W, H ) )
+			return report( false, quiet, "glstate: could not initialise" );
+		for( int frame = 0; frame < kFrames; ++frame )
+		{
+			if( frame == kResizeAt )
+				s.resize( W * 2, H );
+			if( !s.render( buildCard( s.width, s.height, frame ) ) )
+				return report( false, quiet, "glstate: could not render cleanly" );
+		}
+		clean = s.readBack();
+		s.end();
+	}
+
+	//The same run under the host's state, twice: with a pixel-unpack buffer
+	//bound, which stops an unguarded allocation altogether (the linear
+	//buffer's storage is then read out of the host's buffer), and without
+	//one, so what an unguarded draw changes shows as well.
+	std::string initWhich, drawWhich, deinitWhich;
+	int initWrong = 0, drawWrong = 0, deinitWrong = 0, glErrors = 0, failedFrames = 0;
+	size_t differ = 0;
+	for( const bool unpackBound : { true, false } )
+	{
+		Session s;
+		configure( s );
+		s.width  = W;
+		s.height = H;
+		s.makeTargets();
+		s.plugin.SetClockSecondsForTest();
+
+		HostState host;
+		host.Create( W, H );
+		while( glGetError() != GL_NO_ERROR )
+		{
+		}
+
+		auto dirty = [ & ] {
+			host.Dirty( s.outputFBO );
+			if( !unpackBound )
+				glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		};
+		auto wrong = [ & ]( std::string& which ) {
+			if( !unpackBound )
+				glBindBuffer( GL_PIXEL_UNPACK_BUFFER, host.unpack );//so only a change is counted
+			return host.Wrong( s.outputFBO, which );
+		};
+
+		dirty();
+		FFGLViewportStruct viewport = { 0, 0, static_cast< FFUInt32 >( W ), static_cast< FFUInt32 >( H ) };
+		const bool initialised      = s.plugin.InitGL( &viewport ) == FF_SUCCESS;
+		initWrong += wrong( initWhich );
+		HostState::Clean();
+		if( !initialised )
+		{
+			host.Destroy();
+			s.dropTargets();
+			return report( false, quiet, "glstate: InitGL failed under the host's state" );
+		}
+
+		for( int frame = 0; frame < kFrames; ++frame )
+		{
+			if( frame == kResizeAt )
+			{
+				s.resize( W * 2, H );
+				host.w = s.width;
+				host.h = s.height;
+			}
+			//The input uploaded, and the output cleared, as a host does before
+			//it hands over: with its own pixel-store state, clean here.
+			s.upload( buildCard( s.width, s.height, frame ) );
+			glBindFramebuffer( GL_FRAMEBUFFER, s.outputFBO );
+			glViewport( 0, 0, s.width, s.height );
+			glClear( GL_COLOR_BUFFER_BIT );
+
+			dirty();
+			s.plugin.SetTime( static_cast< double >( frame ) / s.fps );
+			failedFrames += s.plugin.ProcessOpenGL( &s.process ) == FF_SUCCESS ? 0 : 1;
+			drawWrong += wrong( drawWhich );
+			while( glGetError() != GL_NO_ERROR )
+				++glErrors;
+			HostState::Clean();
+		}
+		const std::vector< unsigned char > picture = s.readBack();
+
+		dirty();
+		s.plugin.DeInitGL();
+		deinitWrong += wrong( deinitWhich );
+		HostState::Clean();
+		host.Destroy();
+		s.dropTargets();
+
+		for( size_t k = 0; k < clean.size() && k < picture.size(); ++k )
+			differ += clean[ k ] != picture[ k ];
+		if( clean.size() != picture.size() )
+			differ += 1;
+	}
+
+	auto changed = []( int count, const std::string& which ) {
+		return count ? "changed: " + which : std::string( "every item as it was" );
+	};
+	int failures = 0;
+	failures += report( initWrong == 0, quiet, "glstate: InitGL hands back the host's state (%s)", changed( initWrong, initWhich ).c_str() );
+	failures += report( failedFrames == 0, quiet, "glstate: %d of %d frames fail under the host's state", failedFrames, 2 * kFrames );
+	failures += report( drawWrong == 0, quiet, "glstate: %d frames, a resize among them, each hands back the host's state (%s)", 2 * kFrames,
+	                    changed( drawWrong, drawWhich ).c_str() );
+	failures += report( deinitWrong == 0, quiet, "glstate: DeInitGL hands back the host's state (%s)", changed( deinitWrong, deinitWhich ).c_str() );
+	failures += report( glErrors == 0, quiet, "glstate: %d GL errors raised under the host's state", glErrors );
+	failures += report( differ == 0, quiet,
+	                    "glstate: the host's blend, scissor, depth, cull and pixel store reach no pass: %zu of %zu bytes differ from a clean context's picture",
+	                    differ, 2 * clean.size() );
+	return failures;
+}
+
+//---------------------------------------------------------------------------
+// --construct: the constructor takes microseconds and touches no disk.
+//
+// Arena 7.29 instantiates the next plugin while it deinitialises the last on
+// another thread, and the SDK's prototype is deleted mid-instantiateGL when a
+// constructor is slow. The log folder used to be made there, with
+// `std::system( "mkdir -p '...'" )` -- a fork and an exec of a shell, several
+// milliseconds -- and a line written to it. Must be the FIRST Ccu this
+// process constructs, which main() sees to. No GL.
+//---------------------------------------------------------------------------
+bool pathExists( const std::string& path )
+{
+	struct stat st;
+	return ::stat( path.c_str(), &st ) == 0;
+}
+
+int runConstruct( bool quiet = false )
+{
+	if( !quiet )
+		std::printf( "== construct: the first constructor is quick and touches no disk (no GL)\n" );
+	//A log folder nobody has made, two levels down, through the variable the
+	//plugin reads first.
+	const char* tmp  = std::getenv( "TMPDIR" );
+	std::string base = std::string( tmp != nullptr && *tmp ? tmp : "/tmp/" );
+	if( base.back() != '/' )
+		base += '/';
+	base += "cctest-construct-XXXXXX";
+	std::vector< char > templ( base.begin(), base.end() );
+	templ.push_back( '\0' );
+	if( ::mkdtemp( templ.data() ) == nullptr )
+		return report( false, quiet, "construct: could not make a scratch folder for the log" );
+	base = templ.data();
+	const std::string plain  = base + "/logs/ccu";
+	const std::string quoted = base + "/o'brien logs/ccu";
+	::setenv( "CCU_LOG_DIR", plain.c_str(), 1 );
+
+	const auto start   = std::chrono::steady_clock::now();
+	Ccu* plugin        = new Ccu;
+	const double us    = std::chrono::duration< double, std::micro >( std::chrono::steady_clock::now() - start ).count();
+	const bool touched = pathExists( base + "/logs" );
+
+	//Every later constructor costs what the first does less its first-touch
+	//page faults; the best of ten is the figure without the machine's load.
+	double best = 1e9;
+	for( int k = 0; k < 10; ++k )
+	{
+		const auto t = std::chrono::steady_clock::now();
+		Ccu* next    = new Ccu;
+		best         = std::min( best, std::chrono::duration< double, std::micro >( std::chrono::steady_clock::now() - t ).count() );
+		delete next;
+	}
+
+	int failures = 0;
+	failures += report( !touched, quiet, "construct: the first constructor makes no log folder and writes no log line (%s)",
+	                    touched ? ( "it made " + base + "/logs" ).c_str() : "nothing on disk" );
+	//A millisecond: a shell's fork and exec is several on this machine idle,
+	//and what is left -- the parameter table -- is microseconds.
+	failures += report( us < 1000.0, quiet, "construct: the first constructor takes %.0f us (bound 1000 us; the next ten, best of, %.0f us)", us, best );
+
+	//The folder is made by the first line written, by mkdir(2): a quote and a
+	//space are just characters. Through a shell the quote ended the quoted
+	//string and the folder was never made at all.
+	::setenv( "CCU_LOG_DIR", quoted.c_str(), 1 );
+	ccu::diag::info( "cctest --construct: the first line makes the folder" );
+	const std::string logged = ccu::diag::logPath();
+	const bool made          = logged.rfind( quoted + "/", 0 ) == 0 && pathExists( logged );
+	failures += report( made, quiet, "construct: the first log line makes the folder, quote and space included, and writes to it (%s)", logged.c_str() );
+
+	delete plugin;
+	::unsetenv( "CCU_LOG_DIR" );
+	//Everything under base is ours.
+	const std::string cleanup = "rm -rf '" + base + "'";
+	if( base.find( '\'' ) == std::string::npos )
+		(void)std::system( cleanup.c_str() );
+	return failures;
+}
+
+//---------------------------------------------------------------------------
 // --bench-cpu: what the OpenFX build's render costs. No GL.
 //---------------------------------------------------------------------------
 double cpuFrameMs( const ccu::chain::Uniforms& u, const Picture& pic, int W, int H, unsigned threads, int frames )
@@ -1771,6 +2522,9 @@ int runNegative( int W, int H )
 		{ "the knee slope 10% steeper", model::kPerturbKneeSlope, runKnee, "--knee" },
 		{ "the skin window ignored", model::kPerturbSkinIgnored, runSkin, "--skin" },
 		{ "the OETF exponent 0.05 high", model::kPerturbGammaExponent, runGamma, "--gamma" },
+		{ "the chain run on premultiplied colour", model::kPerturbPremultiplied, runAlpha, "--alpha" },
+		{ "every draw counted, the unit's switch a jump", model::kPerturbClockPerDraw, runRepeat, "--repeat" },
+		{ "the host's GL state left as the passes left it", model::kPerturbLeaveGLState, runGLState, "--glstate" },
 	};
 	int failed = 0;
 	for( const Control& c : controls )
@@ -2266,11 +3020,18 @@ void usage()
 		"  --skin              detail gain 1 - Skin Detail inside the hue window, 1 outside, 1 on a neutral\n"
 		"  --negative          every check above can fail\n"
 		"  --cpu               the OpenFX build's CPU copy of the two passes against the GPU, with a control that must differ\n"
+		"  --alpha             a premultiplied clip: a uniform alpha is alpha x the opaque render, a key's transparent\n"
+		"                      pixels stay transparent black, and its soft edge renders as the OpenFX build's does\n"
+		"  --repeat            every instant drawn three times, and Resolume's milliseconds through the unit vote,\n"
+		"                      render the reel drawn once, byte for byte, the drift's walk included\n"
+		"  --glstate           the host's GL state comes back as it was handed over, and none of it reaches a pass\n"
 		"  --perturb BITS      run the checks verbosely against a perturbed chain (bits in Model.h)\n"
 		"\n"
 		"  checks that need no GL:\n"
 		"  --laws              every control law against its statement; the OETF, the matrices, the drift\n"
 		"  --names             nothing a host will silently truncate; the host reads SW CCU / CC01\n"
+		"  --construct         the first constructor takes microseconds and touches no disk; the log folder is made\n"
+		"                      (mkdir(2), quote and space included) by the first line written\n"
 		"  --offline           both; says loudly what it skipped. For CI.\n"
 		"  --allow-no-gl       with the rendering checks: SKIP loudly, not FAIL, when no GL 4.1 context exists\n"
 		"\n"
@@ -2302,8 +3063,9 @@ int main( int argc, char** argv )
 	std::vector< std::string > settings;
 	std::vector< std::string > checks;
 
-	const std::set< std::string > rendered = { "--identity", "--detail", "--coring", "--knee", "--gamma", "--order", "--skin", "--negative", "--cpu" };
-	const std::set< std::string > offline  = { "--laws", "--names" };
+	const std::set< std::string > rendered = { "--identity", "--detail", "--coring", "--knee",   "--gamma",   "--order",
+		                                       "--skin",     "--negative", "--cpu",  "--alpha", "--repeat", "--glstate" };
+	const std::set< std::string > offline  = { "--laws", "--names", "--construct" };
 
 	for( int i = 1; i < argc; ++i )
 	{
@@ -2396,8 +3158,20 @@ int main( int argc, char** argv )
 	{
 		bool needGL     = false;
 		bool offlineRan = false;
+		//--construct times the FIRST constructor in the process, so it runs
+		//before anything else makes one.
+		if( std::find( checks.begin(), checks.end(), "--construct" ) != checks.end() )
+		{
+			runConstruct();
+			std::printf( "\n" );
+		}
 		for( const std::string& check : checks )
 		{
+			if( check == "--construct" )
+			{
+				offlineRan = true;
+				continue;
+			}
 			if( check == "--laws" )
 				runLaws();
 			else if( check == "--names" )
@@ -2411,10 +3185,10 @@ int main( int argc, char** argv )
 			std::printf( "\n" );
 		}
 		if( offlineRan && !needGL )
-			std::printf( "   OFFLINE: --identity, --detail, --coring, --knee, --gamma, --order, --skin, --cpu and their\n"
-			             "   negative controls were NOT run. Nothing here drew a pixel through a GL driver;\n"
-			             "   the shaders were not exercised, only (in CI) compiled by glslc. The laws have\n"
-			             "   no negative control of their own.\n\n" );
+			std::printf( "   OFFLINE: --identity, --detail, --coring, --knee, --gamma, --order, --skin, --cpu,\n"
+			             "   --alpha, --repeat, --glstate and their negative controls were NOT run. Nothing\n"
+			             "   here drew a pixel through a GL driver; the shaders were not exercised, only (in\n"
+			             "   CI) compiled by glslc. The laws have no negative control of their own.\n\n" );
 
 		if( needGL )
 		{
@@ -2449,6 +3223,12 @@ int main( int argc, char** argv )
 						runNegative( width, height );
 					else if( check == "--cpu" )
 						runCpu( width, height, perturb );
+					else if( check == "--alpha" )
+						runAlpha( width, height, perturb );
+					else if( check == "--repeat" )
+						runRepeat( width, height, perturb );
+					else if( check == "--glstate" )
+						runGLState( width, height, perturb );
 					else
 						continue;
 					std::printf( "\n" );
