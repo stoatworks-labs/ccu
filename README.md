@@ -5,7 +5,7 @@
 > driven through Arena's REST API: v0.2.1 loads in Arena 7.29, and its six presets are listed,
 > recalled exactly and drawn there as stills on a test picture, never watched moving. On Windows
 > v0.1.0 loads and renders in Arena 7.27.1, on software rendering; v0.2.1 on Windows:
-> WINDOWS_PENDING. On a Mac it's also loaded by [oxbow](https://github.com/stoatworks-labs/oxbow),
+> Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. On a Mac it's also loaded by [oxbow](https://github.com/stoatworks-labs/oxbow),
 > which is a proper FFGL host but isn't Resolume, and an offline harness drives the real plugin
 > class in a headless GL context and reads each claim back out of the picture it made: every
 > stage at its null, the detail's overshoot (whole and fractional delays, horizontal and
@@ -362,7 +362,7 @@ host controls match the declaration and all 24 that take a value move the
 picture, which is 9 of the fleet gate's 9 checks
 (`plugin-bench/arena/expect/ccu.json`, 2026-09-24). v0.2.0's build hasn't been
 through the gate. Software rendering says nothing about a GPU or about speed.
-v0.2.1 on Windows: WINDOWS_PENDING.
+v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 The OpenFX build has **never been run in Vegas, Nuke or Natron**. In DaVinci
 Resolve, its first build went into Resolve Studio 21.1 once, as a Fusion tool,

@@ -53,7 +53,7 @@ alone.*
 > rendering (win-lab, Mesa llvmpipe, no GPU): all 29 host controls match the declaration and all
 > 24 that take a value move the picture, which is 9 of the fleet gate's 9 checks. v0.2.0's build
 > hasn't been through the gate. Software rendering says nothing about a GPU or about speed.
-> v0.2.1 on Windows: WINDOWS_PENDING.
+> v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 >
 > The OpenFX build renders the same pictures as the Resolume build, byte for byte, in the fleet's
 > OFX test host, and in DaVinci Resolve Studio 21.1 on macOS it renders as a Fusion tool and
@@ -561,7 +561,7 @@ afterwards, so Resolume's blend, scissor and upload settings no longer reach the
   Linux build has only been loaded, not rendered.
 - **Only ever run on Apple silicon (an M4 Max, and CI's macOS runner) and on win-lab's software
   renderer**, although the macOS build contains an Intel slice. On Windows, see the note at the
-  top of this guide. v0.2.1 on Windows: WINDOWS_PENDING.
+  top of this guide. v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **There's a browser demo** at [ccu-demo.stoatworks-labs.com](https://ccu-demo.stoatworks-labs.com).
   It runs the plugin's own shaders in WebGL2 with the CPU half ported to JavaScript, and the page
   lists what it doesn't reproduce.

@@ -197,7 +197,7 @@ Read `AGENTS.md` before changing the chain (`Model.h`, the two shaders in
   (`shots`), never checked moving. Everything numeric is measured offline on macOS,
   plus an `oxbow` load. Footage seen through `--pipe` (all 33 of Resolume's demo clips
   at the defaults, and the release video), judged by eye.
-- **Windows**: v0.1.0 gated in Resolume Arena 7.27.1 on win-lab (Mesa llvmpipe, no GPU): 9/9, all 24 valued controls live. Never run on a Windows GPU. v0.2.1 on Windows: WINDOWS_PENDING.
+- **Windows**: v0.1.0 gated in Resolume Arena 7.27.1 on win-lab (Mesa llvmpipe, no GPU): 9/9, all 24 valued controls live. Never run on a Windows GPU. v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **The OpenFX build has rendered in one real host, Resolve Studio 21.1 on macOS, as a
   Fusion tool** (2026-10-04, matching the test host to within 1/255) after the first
   push failed every frame on Resolve's Fusion page (no frame rate on its clips). Never

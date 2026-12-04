@@ -22,7 +22,7 @@ Released at **v0.1.0** (2026-09-24) and **v0.2.0** (2026-10-04, the OpenFX build
 repeated draws, the host's GL state, a slow constructor; *Resolume's habits, found for
 v0.2.1* in the traps) and adds six Arena-native presets (*Arena-native presets*,
 below). The OpenFX build is unchanged. On macOS Resolume has only driven it through
-its REST API (the presets); v0.2.1 on Windows: WINDOWS_PENDING.
+its REST API (the presets); v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 Built 2026-09-24 in one session from the fleet's templates and `specs/SPEC-ccu.md`
 (with `BRIEF.md` and `BRIEF-ADDENDUM.md`, tranche four): toner (by way of slope and
@@ -709,7 +709,7 @@ OpenFX build's code did not change; every number in the section above stands.
   Arena does, not watched in Arena. Everything else was compiled, rendered and
   measured offline against the real plugin class in a headless CGL context, plus an
   `oxbow` load.
-- **Windows: run once, in Resolume Arena 7.27.1 on win-lab** (Mesa llvmpipe, no GPU, 2026-09-24): the CI DLL loads, registers as `SW CCU` / `CC01` / effect, all 29 host controls match the declaration, it renders, all 24 valued controls move the picture, Arena's log is clean, 9/9 (`plugin-bench/arena/expect/ccu.json`). Never on a Windows GPU, and nothing timed there. That was v0.1.0's build; v0.2.1 on Windows: WINDOWS_PENDING.
+- **Windows: run once, in Resolume Arena 7.27.1 on win-lab** (Mesa llvmpipe, no GPU, 2026-09-24): the CI DLL loads, registers as `SW CCU` / `CC01` / effect, all 29 host controls match the declaration, it renders, all 24 valued controls move the picture, Arena's log is clean, 9/9 (`plugin-bench/arena/expect/ccu.json`). Never on a Windows GPU, and nothing timed there. That was v0.1.0's build; v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **Footage judged by eye**, not measured: all 33 demo clips at the defaults, and the
   release video.
 - **Not verified at 4K**, only benchmarked there.
