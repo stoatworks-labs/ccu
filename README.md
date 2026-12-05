@@ -49,16 +49,16 @@ Resolume.*
 
 ## Download
 
-**[v0.2.0](https://github.com/stoatworks-labs/ccu/releases/tag/v0.2.0)** — prebuilt for macOS, Windows and Linux. Pick your platform:
+**[v0.2.1](https://github.com/stoatworks-labs/ccu/releases/tag/v0.2.1)** — prebuilt for macOS, Windows and Linux. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`ccu-0.2.0-macos-universal.dmg`](https://github.com/stoatworks-labs/ccu/releases/download/v0.2.0/ccu-0.2.0-macos-universal.dmg) | 214 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`ccu-macos-universal.zip`](https://github.com/stoatworks-labs/ccu/releases/latest/download/ccu-macos-universal.zip) | 171 KB |
-| Universal (Apple Silicon + Intel) · .zip archive (OpenFX — Resolve, Vegas, Nuke) | [`ccu-ofx-macos-universal.zip`](https://github.com/stoatworks-labs/ccu/releases/latest/download/ccu-ofx-macos-universal.zip) | 244 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`ccu-0.2.1-macos-universal.dmg`](https://github.com/stoatworks-labs/ccu/releases/download/v0.2.1/ccu-0.2.1-macos-universal.dmg) | 263 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`ccu-macos-universal.zip`](https://github.com/stoatworks-labs/ccu/releases/latest/download/ccu-macos-universal.zip) | 212 KB |
+| Universal (Apple Silicon + Intel) · .zip archive (OpenFX — Resolve, Vegas, Nuke) | [`ccu-ofx-macos-universal.zip`](https://github.com/stoatworks-labs/ccu/releases/latest/download/ccu-ofx-macos-universal.zip) | 238 KB |
 
 </details>
 
@@ -67,8 +67,8 @@ Resolume.*
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`ccu-0.2.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/ccu/releases/download/v0.2.0/ccu-0.2.0-windows-x86_64-setup.exe) | 223 KB |
-| x64 · .zip archive | [`ccu-windows-x86_64.zip`](https://github.com/stoatworks-labs/ccu/releases/latest/download/ccu-windows-x86_64.zip) | 111 KB |
+| x64 · .exe installer | [`ccu-0.2.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/ccu/releases/download/v0.2.1/ccu-0.2.1-windows-x86_64-setup.exe) | 270 KB |
+| x64 · .zip archive | [`ccu-windows-x86_64.zip`](https://github.com/stoatworks-labs/ccu/releases/latest/download/ccu-windows-x86_64.zip) | 138 KB |
 | x64 · .zip archive (OpenFX — Resolve, Vegas, Nuke) | [`ccu-ofx-windows-x86_64.zip`](https://github.com/stoatworks-labs/ccu/releases/latest/download/ccu-ofx-windows-x86_64.zip) | 71 KB |
 
 </details>
